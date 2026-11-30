@@ -1,0 +1,14 @@
+{
+  "rules": {
+    "rooms": {
+      "$roomId": {
+        ".read": "auth != null && $roomId.matches(/^[A-HJ-NP-Z2-9]{6}$/)",
+        ".write": "auth != null && $roomId.matches(/^[A-HJ-NP-Z2-9]{6}$/) && ((!data.exists() && newData.child('owner').val() === auth.uid && newData.child('players/red/uid').val() === auth.uid) || (data.exists() && (data.child('players/red/uid').val() === auth.uid || data.child('players/gold/uid').val() === auth.uid || (!data.child('players/gold').exists() && newData.child('players/gold/uid').val() === auth.uid))))",
+        ".validate": "newData.hasChildren(['owner','players','board','turn','scores','createdAt']) && newData.child('owner').val() === data.child('owner').val() || !data.exists() && newData.hasChildren(['owner','players','board','turn','scores','createdAt'])",
+        "owner": {".validate": "newData.isString()"},
+        "turn": {".validate": "newData.val() === 'red' || newData.val() === 'gold'"},
+        "moveCount": {".validate": "newData.isNumber() && newData.val() >= 0"}
+      }
+    }
+  }
+}

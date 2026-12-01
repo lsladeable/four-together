@@ -23,38 +23,7 @@ const Sound = (() => {
   }
   function drop(row) { unlock(); note(260-row*18,0,.095,'triangle',.075,115-row*6);note(125-row*5,.045,.10,'sine',.035); }
   function turn() { unlock(); note(520,0,.07,'sine',.025);note(660,.085,.09,'sine',.025); }
-  // A short burst of applause made from layered, filtered noise claps.
-  // Entirely local: no remote audio file, streaming, or downloads.
-  let clapNoise = null;
-  function applause() {
-    if (!enabled) return;
-    unlock();
-    if (!context || context.state !== 'running') return;
-    const sr=context.sampleRate;
-    if (!clapNoise) {
-      clapNoise=context.createBuffer(1,Math.floor(sr*.095),sr);
-      const data=clapNoise.getChannelData(0);
-      for(let i=0;i<data.length;i++) data[i]=Math.random()*2-1;
-    }
-    const start=context.currentTime+.02;
-    // 55 soft, overlapping claps with a natural crescendo and fade.
-    for(let i=0;i<55;i++) {
-      const t=start+i*.044+Math.random()*.038;
-      const progress=i/54;
-      const envelope=Math.min(1,(progress+.1)*4)*Math.min(1,(1-progress)*3);
-      const source=context.createBufferSource();source.buffer=clapNoise;
-      const filter=context.createBiquadFilter();filter.type='bandpass';
-      filter.frequency.value=1100+Math.random()*1700;filter.Q.value=.55+Math.random()*.6;
-      const gain=context.createGain();
-      const peak=(.045+Math.random()*.065)*envelope;
-      gain.gain.setValueAtTime(.0001,t);
-      gain.gain.linearRampToValueAtTime(peak,t+.004);
-      gain.gain.exponentialRampToValueAtTime(.0001,t+.075);
-      source.connect(filter);filter.connect(gain);gain.connect(context.destination);
-      source.start(t);source.stop(t+.085);
-    }
-  }
-  function win() { applause(); }
+  function win() { unlock(); [392,494,587,784].forEach((f,i)=>note(f,i*.115,.24,'triangle',.055));note(1047,.50,.36,'sine',.05); }
   function draw() { unlock();[390,330,260].forEach((f,i)=>note(f,i*.12,.19,'triangle',.04)); }
   function reset() { unlock();note(280,0,.11,'sine',.035,520);note(420,.09,.13,'sine',.035,700); }
   function toggle() { enabled=!enabled;localStorage.setItem('four-together-sound',enabled?'on':'off');if(enabled){unlock();note(660,0,.10);}update(); }

@@ -1,6 +1,38 @@
 import { firebaseConfig } from './firebase-config.js';
 const $ = id => document.getElementById(id);
 const ROWS=6,COLS=7;let mode='local',board=[],turn='red',scores={red:0,gold:0},names={red:'Andrew',gold:'Lisa'},winner=null,winningCells=[],roomId=null,myColor=null,roomData=null,db=null,auth=null,unsubscribe=null,onlineReady=false,processing=false;
+
+// Gentle synthesized sounds; no external audio files or services required.
+const Sound = (() => {
+  let context = null;
+  let enabled = localStorage.getItem('four-together-sound') !== 'off';
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  function unlock() {
+    if (!enabled || !Ctx) return;
+    try { context ||= new Ctx(); if (context.state === 'suspended') context.resume().catch(() => {}); } catch (_) {}
+  }
+  function note(freq, delay=0, duration=.12, type='sine', volume=.065, endFreq=null) {
+    if (!enabled || !context || context.state !== 'running') return;
+    const start=context.currentTime+delay, osc=context.createOscillator(), gain=context.createGain();
+    osc.type=type;osc.frequency.setValueAtTime(freq,start);
+    if(endFreq)osc.frequency.exponentialRampToValueAtTime(Math.max(30,endFreq),start+duration);
+    gain.gain.setValueAtTime(.0001,start);
+    gain.gain.exponentialRampToValueAtTime(Math.max(.0002,volume),start+.008);
+    gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
+    osc.connect(gain);gain.connect(context.destination);osc.start(start);osc.stop(start+duration+.02);
+  }
+  function drop(row) { unlock(); note(260-row*18,0,.095,'triangle',.075,115-row*6);note(125-row*5,.045,.10,'sine',.035); }
+  function turn() { unlock(); note(520,0,.07,'sine',.025);note(660,.085,.09,'sine',.025); }
+  function win() { unlock(); [392,494,587,784].forEach((f,i)=>note(f,i*.115,.24,'triangle',.055));note(1047,.50,.36,'sine',.05); }
+  function draw() { unlock();[390,330,260].forEach((f,i)=>note(f,i*.12,.19,'triangle',.04)); }
+  function reset() { unlock();note(280,0,.11,'sine',.035,520);note(420,.09,.13,'sine',.035,700); }
+  function toggle() { enabled=!enabled;localStorage.setItem('four-together-sound',enabled?'on':'off');if(enabled){unlock();note(660,0,.10);}update(); }
+  function update() { const btn=document.getElementById('sound-toggle');if(btn){btn.textContent=enabled?'🔊 Sound on':'🔇 Sound off';btn.setAttribute('aria-pressed',String(enabled));btn.title=enabled?'Mute game sounds':'Enable game sounds';} }
+  return {unlock,drop,turn,win,draw,reset,toggle,update};
+})();
+document.addEventListener('pointerdown',()=>Sound.unlock(),{passive:true});
+document.addEventListener('keydown',()=>Sound.unlock());
+
 const blank=()=>Array.from({length:ROWS},()=>Array(COLS).fill(null));
 const escapeName=s=>String(s||'').trim().slice(0,22)||'Player';
 function initBoard(){board=blank();turn='red';winner=null;winningCells=[];render()}
@@ -10,7 +42,7 @@ function render(){const root=$('board');root.innerHTML='';for(let r=0;r<ROWS;r++
 function showGame(){ $('setup').classList.add('hidden');$('game').classList.remove('hidden');$('room-info').classList.toggle('hidden',mode!=='online');$('room-display').textContent=roomId||'';render() }
 function showSetup(){if(unsubscribe){unsubscribe();unsubscribe=null}roomId=null;roomData=null;myColor=null;$('game').classList.add('hidden');$('setup').classList.remove('hidden')}
 function localStart(){mode='local';names={red:escapeName($('local-red').value),gold:escapeName($('local-gold').value)};scores={red:0,gold:0};initBoard();showGame()}
-async function play(col){if(winner||processing)return;if(mode==='local'){const result=move(board,col,turn);if(!result)return;board=result.board;if(result.win){winner=turn;winningCells=result.line;scores[turn]++}else if(result.draw)winner='draw';else turn=turn==='red'?'gold':'red';render();return}if(!roomId||turn!==myColor||!roomData?.players?.gold)return;processing=true;try{const {runTransaction,ref}=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js');await runTransaction(ref(db,`rooms/${roomId}`),room=>{if(!room||room.turn!==myColor||room.winner||!room.players?.gold)return;const b=normalizeBoard(room.board);const res=move(b,col,myColor);if(!res)return;room.board=res.board;room.moveCount=(room.moveCount||0)+1;if(res.win){room.winner=myColor;room.scores[myColor]=(room.scores[myColor]||0)+1;room.winningCells=res.line}else if(res.draw){room.winner='draw'}else room.turn=myColor==='red'?'gold':'red';return room},{applyLocally:false})}catch(e){message('Move failed: '+e.message)}finally{processing=false;render()}}
+async function play(col){if(winner||processing)return;if(mode==='local'){const result=move(board,col,turn);if(!result)return;board=result.board;Sound.drop(result.board.findIndex(row=>row[col]!==null));if(result.win){winner=turn;winningCells=result.line;scores[turn]++;Sound.win()}else if(result.draw){winner='draw';Sound.draw()}else {turn=turn==='red'?'gold':'red';Sound.turn()}render();return}if(!roomId||turn!==myColor||!roomData?.players?.gold)return;processing=true;try{const {runTransaction,ref}=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js');await runTransaction(ref(db,`rooms/${roomId}`),room=>{if(!room||room.turn!==myColor||room.winner||!room.players?.gold)return;const b=normalizeBoard(room.board);const res=move(b,col,myColor);if(!res)return;room.board=res.board;room.moveCount=(room.moveCount||0)+1;if(res.win){room.winner=myColor;room.scores[myColor]=(room.scores[myColor]||0)+1;room.winningCells=res.line}else if(res.draw){room.winner='draw'}else room.turn=myColor==='red'?'gold':'red';return room},{applyLocally:false})}catch(e){message('Move failed: '+e.message)}finally{processing=false;render()}}
 function normalizeBoard(raw){return Array.from({length:ROWS},(_,r)=>Array.from({length:COLS},(_,c)=>raw?.[r]?.[c]||null))}
 function message(s){$('setup-message').textContent=s}
 async function connect(){if(onlineReady)return true;if(!firebaseConfig.apiKey||!firebaseConfig.databaseURL){$('online-unconfigured').classList.remove('hidden');message('Configure Firebase to enable online play.');return false}try{const [{initializeApp},{getAuth,signInAnonymously},{getDatabase}]=await Promise.all([import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js'),import('https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js')]);const app=initializeApp(firebaseConfig);auth=getAuth(app);await signInAnonymously(auth);db=getDatabase(app);onlineReady=true;return true}catch(e){message('Could not connect: '+e.message);return false}}
@@ -40,6 +72,20 @@ async function joinRoom(){
     await startOnline(code,'gold');
   }catch(e){message('Could not join room: '+e.message)}
 }
-async function startOnline(code,color){mode='online';roomId=code;myColor=color;const {ref,onValue}=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js');unsubscribe=onValue(ref(db,`rooms/${code}`),snapshot=>{const data=snapshot.val();if(!data){$('status').textContent='This room is no longer available.';return}roomData=data;board=normalizeBoard(data.board);turn=data.turn||'red';scores={red:data.scores?.red||0,gold:data.scores?.gold||0};names={red:data.players?.red?.name||'Andrew',gold:data.players?.gold?.name||'Waiting…'};winner=data.winner||null;winningCells=data.winningCells||[];render()},e=>{$('status').textContent='Connection error: '+e.message});showGame()}
+async function startOnline(code,color){mode='online';roomId=code;myColor=color;const {ref,onValue}=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js');unsubscribe=onValue(ref(db,`rooms/${code}`),snapshot=>{const data=snapshot.val();if(!data){$('status').textContent='This room is no longer available.';return}const previous=roomData;
+    const nextBoard=normalizeBoard(data.board);
+    if(previous){
+      const previousBoard=normalizeBoard(previous.board);
+      const newPieces=[];
+      for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)if(!previousBoard[r][c]&&nextBoard[r][c])newPieces.push(r);
+      if(newPieces.length===1){
+        Sound.drop(newPieces[0]);
+        if(!previous.winner&&data.winner){if(data.winner==='draw')Sound.draw();else Sound.win()}
+        else if(!data.winner)Sound.turn();
+      } else if((previous.moveCount||0)>0&&(data.moveCount||0)===0)Sound.reset();
+    }
+    roomData=data;board=nextBoard;turn=data.turn||'red';scores={red:data.scores?.red||0,gold:data.scores?.gold||0};names={red:data.players?.red?.name||'Andrew',gold:data.players?.gold?.name||'Waiting…'};winner=data.winner||null;winningCells=data.winningCells||[];render()},e=>{$('status').textContent='Connection error: '+e.message});showGame()}
 async function onlineReset(resetScores){if(processing||!roomId)return;processing=true;try{const {ref,runTransaction}=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js');await runTransaction(ref(db,`rooms/${roomId}`),room=>{if(!room||!room.players?.gold)return;room.board=blank();room.turn='red';room.winner=null;room.winningCells=[];room.moveCount=0;if(resetScores)room.scores={red:0,gold:0};return room},{applyLocally:false})}catch(e){$('status').textContent='Could not reset: '+e.message}finally{processing=false;render()}}
-document.querySelectorAll('.tab').forEach(tab=>tab.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===tab));$('local-setup').classList.toggle('hidden',tab.dataset.mode!=='local');$('online-setup').classList.toggle('hidden',tab.dataset.mode!=='online')});$('start-local').onclick=localStart;$('create-room').onclick=createRoom;$('join-room').onclick=joinRoom;$('back').onclick=showSetup;$('new-round').onclick=()=>{if(mode==='online')onlineReset(false);else initBoard()};$('reset-scores').onclick=()=>{if(mode==='online')onlineReset(true);else{scores={red:0,gold:0};initBoard()}};$('copy-room').onclick=async()=>{const invite=`Let's play Connect Four! Open ${location.href.split('?')[0]} and join room ${roomId}`;try{await navigator.clipboard.writeText(invite);$('copy-room').textContent='Copied!';setTimeout(()=>$('copy-room').textContent='Copy invite',1800)}catch{window.prompt('Copy this invite:',invite)}};initBoard();
+document.querySelectorAll('.tab').forEach(tab=>tab.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===tab));$('local-setup').classList.toggle('hidden',tab.dataset.mode!=='local');$('online-setup').classList.toggle('hidden',tab.dataset.mode!=='online')});$('start-local').onclick=localStart;$('create-room').onclick=createRoom;$('join-room').onclick=joinRoom;$('back').onclick=showSetup;$('new-round').onclick=()=>{if(mode==='online')onlineReset(false);else {initBoard();Sound.reset()}};$('reset-scores').onclick=()=>{if(mode==='online')onlineReset(true);else{scores={red:0,gold:0};initBoard();Sound.reset()}}};$('copy-room').onclick=async()=>{const invite=`Let's play Connect Four! Open ${location.href.split('?')[0]} and join room ${roomId}`;try{await navigator.clipboard.writeText(invite);$('copy-room').textContent='Copied!';setTimeout(()=>$('copy-room').textContent='Copy invite',1800)}catch{window.prompt('Copy this invite:',invite)}};initBoard();
+
+$('sound-toggle').onclick=Sound.toggle;Sound.update();

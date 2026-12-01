@@ -23,7 +23,56 @@ const Sound = (() => {
   }
   function drop(row) { unlock(); note(260-row*18,0,.095,'triangle',.075,115-row*6);note(125-row*5,.045,.10,'sine',.035); }
   function turn() { unlock(); note(520,0,.07,'sine',.025);note(660,.085,.09,'sine',.025); }
-  function win() { unlock(); [392,494,587,784].forEach((f,i)=>note(f,i*.115,.24,'triangle',.055));note(1047,.50,.36,'sine',.05); }
+  // A playful chorus of layered, pitch-bending cartoon horse whinnies.
+  // Generated locally with Web Audio: no external sound file or network request.
+  function whinny(delay, base, length, loudness) {
+    if (!enabled || !context || context.state !== 'running') return;
+    const start = context.currentTime + delay;
+    const master = context.createGain();
+    master.gain.setValueAtTime(.0001, start);
+    master.gain.linearRampToValueAtTime(loudness, start + .09);
+    master.gain.setValueAtTime(loudness, start + length * .55);
+    master.gain.exponentialRampToValueAtTime(.0001, start + length);
+    master.connect(context.destination);
+    for (let h = 1; h <= 4; h++) {
+      const osc = context.createOscillator();
+      const voice = context.createGain();
+      osc.type = h === 1 ? 'sawtooth' : 'sine';
+      voice.gain.value = [0,.42,.17,.10,.05][h];
+      const f = base * h;
+      osc.frequency.setValueAtTime(f * .78, start);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.65, start + length * .22);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.18, start + length * .48);
+      osc.frequency.exponentialRampToValueAtTime(f * .72, start + length);
+      const vibrato = context.createOscillator();
+      const vibratoDepth = context.createGain();
+      vibrato.frequency.value = 8 + h * .7;
+      vibratoDepth.gain.value = f * .035;
+      vibrato.connect(vibratoDepth);
+      vibratoDepth.connect(osc.frequency);
+      osc.connect(voice); voice.connect(master);
+      osc.start(start); vibrato.start(start);
+      osc.stop(start + length + .02); vibrato.stop(start + length + .02);
+      osc.onended = () => { osc.disconnect(); voice.disconnect(); vibrato.disconnect(); vibratoDepth.disconnect(); };
+    }
+    // A little breathy snort at the end.
+    const buffer = context.createBuffer(1, Math.floor(context.sampleRate * .16), context.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length);
+    const noise = context.createBufferSource(); noise.buffer = buffer;
+    const filter = context.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = 850;
+    const breath = context.createGain(); breath.gain.value = loudness * .28;
+    noise.connect(filter); filter.connect(breath); breath.connect(context.destination);
+    noise.start(start + length * .75);
+    noise.onended = () => { noise.disconnect(); filter.disconnect(); breath.disconnect(); master.disconnect(); };
+  }
+  function win() {
+    unlock();
+    // Three overlapping horses, slightly different pitches and entrances.
+    whinny(0, 285, 1.08, .16);
+    whinny(.24, 360, 1.20, .13);
+    whinny(.53, 245, 1.35, .15);
+  }
   function draw() { unlock();[390,330,260].forEach((f,i)=>note(f,i*.12,.19,'triangle',.04)); }
   function reset() { unlock();note(280,0,.11,'sine',.035,520);note(420,.09,.13,'sine',.035,700); }
   function toggle() { enabled=!enabled;localStorage.setItem('four-together-sound',enabled?'on':'off');if(enabled){unlock();note(660,0,.10);}update(); }
